@@ -1,4 +1,5 @@
 #pragma once
+#include "exploration_popups.hpp"
 #include "exploration_report.hpp"
 #include "cabbird/plugin_support/native_aura.hpp"
 #include "cabbird/plugin_support/native_reply.hpp"
@@ -20,6 +21,7 @@ public:
               cabbird::plugins::native_aura::Compatibility aura, std::vector<int> tips, std::uint32_t message) {
         text_ = &text; tips_ = std::move(tips); stateMessage_ = message; aura_.Configure(aura);
         using namespace cabbird::plugins::automation;
+        popupPages_.Bind(cabbird::plugins::Query<CabbirdCoreServiceV1>(host, CABBIRD_CORE_SERVICE_V1_ID));
         player_ = cabbird::plugins::Query<CabbirdUnityPlayerServiceV1>(host, CABBIRD_UNITY_PLAYER_SERVICE_V1_ID);
         teleport_ = cabbird::plugins::Query<CabbirdUnityPlayerTeleportServiceV1>(host, CABBIRD_UNITY_PLAYER_TELEPORT_SERVICE_V1_ID);
         motion_ = cabbird::plugins::Query<CabbirdUnityPlayerMotionServiceV1>(host, CABBIRD_UNITY_PLAYER_MOTION_SERVICE_V1_ID);
@@ -74,6 +76,7 @@ public:
     void Stop(Access& a, bool releasePages = false) {
         running_ = pendingMove_ = false; state_ = State::Idle; current_.reset();
         tipName_ = {}; submittedClaims_.clear(); claimReadyAt_.clear();
+        popupPages_.Reset();
         pauseAt_ = retryAt_ = 0; popupAt_.fill(0); resultAt_.fill(0); lootAt_ = 0; rescan_ = false; books_.clear(); skippedGames_.clear(); closedCurrent_ = false;
         std::exception_ptr first;
         try { Leave(a); } catch (...) {} // the scene may already be gone
@@ -434,7 +437,7 @@ private:
         auto* ui = a.Global("L_UI"); bool blocked{};
         for (std::size_t i{}; i < 4; ++i) {
             if (!ui || !a.Get(ui,"checkPageOpen")) continue;
-            const bool opened = a.Boolean(a.Call(ui,"checkPageOpen",{a.String(kPages[i])}));
+            const bool opened = popupPages_.Open(a,ui,kPages[i],now);
             if (!opened) { popupAt_[i] = 0; continue; }
             blocked = true; if (now < popupAt_[i]) continue; popupAt_[i] = now + 500;
             try {
@@ -447,7 +450,7 @@ private:
         }
         for (std::size_t i{}; i < std::size(kResults); ++i) {
             if (!ui || !a.Get(ui,"checkPageOpen")) break;
-            if (!a.Boolean(a.Call(ui,"checkPageOpen",{a.String(kResults[i])}))) { resultAt_[i] = 0; continue; }
+            if (!popupPages_.Open(a,ui,kResults[i],now)) { resultAt_[i] = 0; continue; }
             blocked = true; if (now < resultAt_[i]) continue; resultAt_[i] = now + 500;
             try { Require(!a.False(a.Call(ui,"close",{a.String(kResults[i])})),"Result page could not close"); }
             catch (const std::exception& exception) { error_ = exception.what(); }
@@ -716,6 +719,7 @@ private:
     Handle errorSet_;
     std::vector<Handle> quitOptions_, exitPages_;
     std::array<bool,4> present_{};
+    PopupPages popupPages_;
     std::array<ULONGLONG,8> popupAt_{};
     std::array<ULONGLONG,std::size(kResults)> resultAt_{};
     ULONGLONG lootAt_{};
